@@ -1,6 +1,7 @@
 """Tests for the codeflows command line, run against a two-commit fixture repo."""
 
 import stat
+import xml.etree.ElementTree as ElementTree
 import sys
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import pytest
 from test_diff import CALC_AFTER, CALC_BEFORE, PYPROJECT, SCENARIO_ONE, SCENARIO_TWO, commit_all, git, write
 
 from codeflows import Codeflow, to_dot
-from codeflows.cli import _unique_slug, main
+from codeflows.cli import _unique_slug, _write_rendering, main
 
 RUN_COMMAND = f"{sys.executable} -m pytest -p no:cacheprovider"
 
@@ -93,6 +94,7 @@ def test_missing_dot_exits_2_before_running_scenarios(
     empty = tmp_path / "empty"
     empty.mkdir()
     monkeypatch.setenv("PATH", str(empty))
+    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: None)
     marker = tmp_path / "ran"
     code = main(["show", "--format", "svg", "--repo", str(tmp_path), "--out", str(tmp_path / "out"),
                  "--run-command", f"{sys.executable} -c 'open({str(marker)!r}, \"w\")'"])
@@ -100,6 +102,36 @@ def test_missing_dot_exits_2_before_running_scenarios(
     assert "Graphviz" in capsys.readouterr().err
     assert not marker.exists()
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("output_format", ["png", "svg"])
+def test_no_renderer_exits_2_with_install_hint(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], output_format: str
+) -> None:
+    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: None)
+    code = main(["show", "HEAD~1", "--format", output_format, "--repo", str(repo), "--out", str(tmp_path / "out"),
+                 "--run-command", RUN_COMMAND])
+    assert code == 2
+    assert "codeflows[render]" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_dot_format_needs_no_renderer(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: None)
+    code = main(["show", "HEAD~1", "--format", "dot", "--repo", str(repo), "--out", str(tmp_path),
+                 "--run-command", RUN_COMMAND])
+    assert code == 0
+    assert (tmp_path / "one.dot").exists()
+
+
+def test_pygraphviz_renders_png_and_svg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("pygraphviz")
+    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: "pygraphviz")
+    dot_text = 'digraph { "a:f" -> "a:g"; }'
+    _write_rendering(dot_text, tmp_path / "graph.png", "png")
+    _write_rendering(dot_text, tmp_path / "graph.svg", "svg")
+    assert (tmp_path / "graph.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert ElementTree.parse(tmp_path / "graph.svg").getroot().tag.endswith("}svg")
 
 
 def test_codeflow_error_exits_1(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

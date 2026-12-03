@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import importlib.util
 import re
 import shlex
 import shutil
@@ -31,9 +32,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not run_command:
         parser.error("--run-command must not be empty")
 
-    if arguments.format != "dot" and shutil.which("dot") is None:
+    if arguments.format != "dot" and _available_renderer() is None:
         print(
-            "codeflows: Graphviz `dot` was not found on PATH; install Graphviz or use --format dot",
+            "codeflows: no Graphviz renderer found; install `codeflows[render]` (or Graphviz) or use --format dot",
             file=sys.stderr,
         )
         return _EXIT_GRAPHVIZ_MISSING
@@ -102,9 +103,21 @@ def _write_scenarios(
     return _EXIT_OK
 
 
+def _available_renderer() -> str | None:
+    """The renderer to use for png/svg output: system `dot` if on PATH, else `pygraphviz` if installed, else None."""
+    if shutil.which("dot") is not None:
+        return "dot"
+    if importlib.util.find_spec("pygraphviz") is not None:
+        return "pygraphviz"
+    return None
+
+
 def _write_rendering(dot_text: str, path: Path, output_format: str) -> None:
     if output_format == "dot":
         path.write_text(dot_text, encoding="utf-8")
+        return
+    if _available_renderer() == "pygraphviz":
+        _write_rendering_with_pygraphviz(dot_text, path, output_format)
         return
     completed = subprocess.run(
         ["dot", f"-T{output_format}", "-o", str(path)],
@@ -114,6 +127,15 @@ def _write_rendering(dot_text: str, path: Path, output_format: str) -> None:
     )
     if completed.returncode != 0:
         raise CodeflowError(f"dot exited with code {completed.returncode}: {completed.stderr.strip()}")
+
+
+def _write_rendering_with_pygraphviz(dot_text: str, path: Path, output_format: str) -> None:
+    import pygraphviz
+
+    try:
+        pygraphviz.AGraph(string=dot_text).draw(str(path), format=output_format, prog="dot")
+    except (ValueError, OSError) as error:
+        raise CodeflowError(f"pygraphviz failed to render: {error}") from error
 
 
 def _unique_slug(name: str, taken_slugs: set[str]) -> str:

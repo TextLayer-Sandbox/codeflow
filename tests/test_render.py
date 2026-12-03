@@ -1,8 +1,6 @@
 """Tests for DOT rendering of call graphs and scenario diffs."""
 
 import re
-import shutil
-import subprocess
 
 import pytest
 
@@ -189,10 +187,8 @@ def test_names_are_escaped() -> None:
     assert '"m:a\\"b" -> "m:<lambda>";' in dot
 
 
-@pytest.mark.skipif(shutil.which("dot") is None, reason="Graphviz is not installed")
 def test_dot_accepts_the_output() -> None:
+    pygraphviz = pytest.importorskip("pygraphviz")
     for only_changes in (False, True):
-        result = subprocess.run(
-            ["dot", "-Tsvg"], input=to_dot(make_diff(), only_changes), capture_output=True, text=True
-        )
-        assert result.returncode == 0, result.stderr
+        graph = pygraphviz.AGraph(string=to_dot(make_diff(), only_changes))
+        assert graph.draw(format="svg", prog="dot")
