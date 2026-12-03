@@ -1,0 +1,133 @@
+"""Tests for the codeflows command line, run against a two-commit fixture repo."""
+
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+from test_diff import CALC_AFTER, CALC_BEFORE, PYPROJECT, SCENARIO_ONE, SCENARIO_TWO, commit_all, git, write
+
+from codeflows import Codeflow, to_dot
+from codeflows.cli import _unique_slug, main
+
+RUN_COMMAND = f"{sys.executable} -m pytest -p no:cacheprovider"
+
+
+@pytest.fixture(scope="module")
+def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    repo = tmp_path_factory.mktemp("cli-shop")
+    git(repo, "init", "-q")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "config", "user.email", "test@example.com")
+    write(repo, "pyproject.toml", PYPROJECT)
+    write(repo, "src/shop/__init__.py", "")
+    write(repo, "src/shop/calc.py", CALC_BEFORE)
+    write(repo, "tests/test_flow.py", SCENARIO_ONE)
+    commit_all(repo, "first")
+    write(repo, "src/shop/calc.py", CALC_AFTER)
+    write(repo, "tests/test_flow.py", SCENARIO_ONE + SCENARIO_TWO)
+    commit_all(repo, "second")
+    return repo
+
+
+@pytest.fixture(scope="module")
+def library(repo: Path) -> Codeflow:
+    return Codeflow(repo, run_command=RUN_COMMAND.split())
+
+
+def stub_dot(directory: Path) -> Path:
+    """A `dot` stand-in that logs its arguments and writes the -o file."""
+    directory.mkdir()
+    log = directory / "calls.log"
+    script = directory / "dot"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'echo "$@" >> "{log}"\n'
+        'while [ $# -gt 0 ]; do\n'
+        '  if [ "$1" = "-o" ]; then cat > "$2"; fi\n'
+        "  shift\n"
+        "done\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return log
+
+
+def test_diff_dot_writes_one_file_per_scenario(
+    repo: Path, library: Codeflow, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "nested" / "out"
+    code = main(["diff", "HEAD~1", "HEAD", "--format", "dot", "--only-changes", "--repo", str(repo),
+                 "--out", str(out), "--run-command", RUN_COMMAND])
+    assert code == 0
+    expected = library.diff("HEAD~1", "HEAD")
+    assert {path.name for path in out.iterdir()} == {"one.dot", "two.dot"}
+    for name, scenario_diff in expected.items():
+        assert (out / f"{name}.dot").read_text() == to_dot(scenario_diff, only_changes=True)
+    assert sorted(capsys.readouterr().out.split()) == [str(out / "one.dot"), str(out / "two.dot")]
+
+
+def test_show_dot_writes_graph_of_revision(repo: Path, library: Codeflow, tmp_path: Path) -> None:
+    code = main(["show", "HEAD~1", "--format", "dot", "--repo", str(repo), "--out", str(tmp_path),
+                 "--run-command", RUN_COMMAND])
+    assert code == 0
+    graphs = library.graphs_at("HEAD~1")
+    assert {path.name for path in tmp_path.iterdir()} == {"one.dot"}
+    assert (tmp_path / "one.dot").read_text() == to_dot(graphs["one"])
+
+
+def test_png_invokes_dot_with_format_and_output_path(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = stub_dot(tmp_path / "bin")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:/usr/bin:/bin")
+    out = tmp_path / "out"
+    code = main(["show", "HEAD~1", "--repo", str(repo), "--out", str(out), "--run-command", RUN_COMMAND])
+    assert code == 0
+    assert log.read_text().split() == ["-Tpng", "-o", str(out / "one.png")]
+    assert "digraph" in (out / "one.png").read_text()
+
+
+def test_missing_dot_exits_2_before_running_scenarios(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    marker = tmp_path / "ran"
+    code = main(["show", "--format", "svg", "--repo", str(tmp_path), "--out", str(tmp_path / "out"),
+                 "--run-command", f"{sys.executable} -c 'open({str(marker)!r}, \"w\")'"])
+    assert code == 2
+    assert "Graphviz" in capsys.readouterr().err
+    assert not marker.exists()
+    assert not (tmp_path / "out").exists()
+
+
+def test_codeflow_error_exits_1(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = main(["show", "no-such-revision", "--format", "dot", "--repo", str(tmp_path), "--out", str(tmp_path / "out"),
+                 "--run-command", RUN_COMMAND])
+    assert code == 1
+    assert capsys.readouterr().err.startswith("codeflows: ")
+
+
+def test_render_failure_continues_and_exits_1(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    script = bin_dir / "dot"
+    script.write_text('#!/bin/sh\necho boom >&2\nexit 3\n')
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    code = main(["diff", "HEAD~1", "HEAD", "--repo", str(repo), "--out", str(tmp_path / "out"),
+                 "--run-command", RUN_COMMAND])
+    assert code == 1
+    error = capsys.readouterr().err
+    assert "'one'" in error and "'two'" in error
+
+
+def test_slugs_and_collisions() -> None:
+    taken: set[str] = set()
+    assert _unique_slug("Customer Pays: Invoice!", taken) == "customer-pays-invoice"
+    collided = _unique_slug("customer pays invoice", taken)
+    assert collided.startswith("customer-pays-invoice-") and len(collided) > len("customer-pays-invoice-")
+    assert _unique_slug("???", taken) == "scenario"
