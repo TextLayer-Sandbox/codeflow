@@ -2,7 +2,7 @@
 
 from codeflows.graph import CodeGraph, GraphDelta, NodeInfo, ScenarioDiff
 from codeflows.runner import Codeflow, CodeflowError
-from codeflows.render import to_dot
+from codeflows.render import to_dot, to_html
 from codeflows.sdk import golden_scenario
 
 __all__ = [
@@ -14,4 +14,5 @@ __all__ = [
     "ScenarioDiff",
     "golden_scenario",
     "to_dot",
+    "to_html",
 ]

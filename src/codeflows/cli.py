@@ -8,14 +8,15 @@ import shlex
 import shutil
 import subprocess
 import sys
+import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
 
 from codeflows.graph import CodeGraph, ScenarioDiff
-from codeflows.render import to_dot
+from codeflows.render import to_dot, to_html
 from codeflows.runner import Codeflow, CodeflowError
 
-_FORMATS = ("png", "svg", "dot")
+_FORMATS = ("html", "png", "svg", "dot")
 _DEFAULT_RUN_COMMAND = "uv run pytest"
 _DEFAULT_TIMEOUT_SECONDS = 600.0
 _EXIT_OK = 0
@@ -32,7 +33,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not run_command:
         parser.error("--run-command must not be empty")
 
-    if arguments.format != "dot" and _available_renderer() is None:
+    if arguments.format not in ("html", "dot") and _available_renderer() is None:
         print(
             "codeflows: no Graphviz renderer found; install `codeflows[render]` (or Graphviz) or use --format dot",
             file=sys.stderr,
@@ -50,7 +51,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _EXIT_FAILED
 
     only_changes = arguments.command == "diff" and arguments.only_changes
-    return _write_scenarios(subjects, arguments.out, arguments.format, only_changes)
+    if arguments.command == "diff":
+        revisions = (arguments.start, arguments.end)
+    else:
+        revisions = (None, arguments.revision)
+    return _write_scenarios(
+        subjects, arguments.out, arguments.format, only_changes, revisions=revisions, open_in_browser=arguments.open
+    )
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -59,13 +66,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("--out", required=True, type=Path, help="directory to write one file per scenario into")
-    shared.add_argument("--format", choices=_FORMATS, default="png", help="output format (default: png)")
+    shared.add_argument("--format", choices=_FORMATS, default="html", help="output format (default: html)")
     shared.add_argument("--repo", type=Path, default=Path.cwd(), help="repository path (default: current directory)")
     shared.add_argument(
         "--run-command",
         default=_DEFAULT_RUN_COMMAND,
         help=f'pytest invocation that runs the scenarios (default: "{_DEFAULT_RUN_COMMAND}")',
     )
+    shared.add_argument("--open", action="store_true", help="open each written html file in the default browser")
     shared.add_argument(
         "--timeout", type=float, default=_DEFAULT_TIMEOUT_SECONDS, help="seconds allowed per scenario run"
     )
@@ -73,7 +81,7 @@ def _build_parser() -> argparse.ArgumentParser:
     diff = commands.add_parser("diff", parents=[shared], help="render how scenarios changed between two revisions")
     diff.add_argument("start", nargs="?", default="HEAD", help="start revision (default: HEAD)")
     diff.add_argument("end", nargs="?", default=None, help="end revision (default: the working tree)")
-    diff.add_argument("--only-changes", action="store_true", help="show only changed edges and their neighbours")
+    diff.add_argument("--only-changes", action="store_true", help="show only changed edges and their neighbours (png, svg, dot; html has a toggle instead)")
 
     show = commands.add_parser("show", parents=[shared], help="render the scenarios at one revision")
     show.add_argument("revision", nargs="?", default=None, help="revision (default: the working tree)")
@@ -81,22 +89,35 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _write_scenarios(
-    subjects: dict[str, CodeGraph | ScenarioDiff], out_dir: Path, output_format: str, only_changes: bool
+    subjects: dict[str, CodeGraph | ScenarioDiff],
+    out_dir: Path,
+    output_format: str,
+    only_changes: bool,
+    revisions: tuple[str | None, str | None] = (None, None),
+    open_in_browser: bool = False,
 ) -> int:
-    """Write one file per scenario into `out_dir`, continuing past scenarios that fail to render."""
+    """Write one file per scenario into `out_dir`, continuing past scenarios that fail to render.
+
+    `revisions` are the (start, end) revision labels shown on html pages;
+    `open_in_browser` opens each written html file in the default browser.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     failed_scenarios: list[str] = []
     taken_slugs: set[str] = set()
     for name, subject in subjects.items():
         path = out_dir / f"{_unique_slug(name, taken_slugs)}.{output_format}"
-        dot_text = to_dot(subject, only_changes=only_changes)
         try:
-            _write_rendering(dot_text, path, output_format)
+            if output_format == "html":
+                path.write_text(to_html(subject, *revisions), encoding="utf-8")
+            else:
+                _write_rendering(to_dot(subject, only_changes=only_changes), path, output_format)
         except (OSError, CodeflowError) as error:
             print(f"codeflows: rendering scenario {name!r} failed: {error}", file=sys.stderr)
             failed_scenarios.append(name)
             continue
         print(path)
+        if open_in_browser and output_format == "html":
+            webbrowser.open(path.resolve().as_uri())
     if failed_scenarios:
         print(f"codeflows: {len(failed_scenarios)} scenario(s) failed: {', '.join(failed_scenarios)}", file=sys.stderr)
         return _EXIT_FAILED

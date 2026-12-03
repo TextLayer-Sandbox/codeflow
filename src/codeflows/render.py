@@ -1,6 +1,9 @@
-"""Render call graphs and scenario diffs as Graphviz DOT text."""
+"""Render call graphs and scenario diffs as Graphviz DOT text or as self-contained HTML pages."""
 
+import json
 from collections import defaultdict
+from pathlib import Path
+from typing import Any, Literal
 
 from codeflows.graph import CodeGraph, Edge, NodeInfo, ScenarioDiff
 
@@ -10,6 +13,10 @@ _UNCHANGED_COLOUR = "grey60"
 _CHANGED_NODE_FILL = "orange"
 _LIBRARY_FILL = "grey90"
 _LIBRARY_COLOUR = "grey50"
+
+_STATIC_DIR = Path(__file__).parent / "static"
+NodeStatus = Literal["unchanged", "added", "dropped", "edited"]
+EdgeStatus = Literal["unchanged", "added", "removed", "count_changed"]
 
 
 def to_dot(subject: CodeGraph | ScenarioDiff, only_changes: bool = False) -> str:
@@ -175,3 +182,140 @@ def _render(
         lines.append(f"  {_quote(caller)} -> {_quote(callee)}{suffix};")
     lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def to_html(
+    subject: CodeGraph | ScenarioDiff,
+    start_revision: str | None = None,
+    end_revision: str | None = None,
+) -> str:
+    """A self-contained HTML page showing a call graph or a scenario diff.
+
+    The page inlines its JavaScript libraries and the graph data (see
+    `graph_view_data`), so it needs no network access. `start_revision` and
+    `end_revision` only label the page's header; for a plain call graph only
+    `end_revision` is used.
+    """
+    data = graph_view_data(subject, start_revision, end_revision)
+    template = (_STATIC_DIR / "viewer.html").read_text(encoding="utf-8")
+    # Replacing the data last keeps placeholder-like text inside it from being substituted.
+    replacements = {
+        "__TITLE__": _escape_html(data["scenario"]),
+        "__CYTOSCAPE__": _read_script("cytoscape.min.js"),
+        "__DAGRE__": _read_script("dagre.min.js"),
+        "__CYTOSCAPE_DAGRE__": _read_script("cytoscape-dagre.js"),
+        "__VIEWER__": _read_script("viewer.js"),
+        "__DATA__": json.dumps(data, sort_keys=True).replace("</", "<\\/"),
+    }
+    for placeholder, text in replacements.items():
+        template = template.replace(placeholder, text)
+    return template
+
+
+def graph_view_data(
+    subject: CodeGraph | ScenarioDiff,
+    start_revision: str | None = None,
+    end_revision: str | None = None,
+) -> dict[str, Any]:
+    """The JSON-serialisable data behind an HTML page.
+
+    Every node carries its `status` (unchanged, added when only the end graph
+    has it, dropped when only the start graph has it, edited when its code
+    fingerprint differs), a `library` flag and `visible_in_changes_only`: true
+    for changed nodes, for nodes on an added, removed or count-changed edge and
+    for nodes directly connected by any edge to an added, dropped or edited
+    node. Every edge carries its `status` and a `label` (the call count, or
+    "start→end" when the count changed). For a plain call graph all nodes and
+    edges are unchanged and `is_diff` is false.
+    """
+    if isinstance(subject, CodeGraph):
+        edge_statuses = {edge: ("unchanged", _count_label(count)) for edge, count in subject.edges.items()}
+        node_info = dict(subject.node_info)
+        node_statuses: dict[str, NodeStatus] = {name: "unchanged" for name in node_info}
+        revisions = end_revision or "working tree"
+        return {
+            "scenario": subject.scenario,
+            "revisions": f"{revisions} ({subject.outcome})",
+            "is_diff": False,
+            "has_changes": False,
+            **_assemble(node_info, node_statuses, edge_statuses, visible_in_changes_only=set(node_info)),
+        }
+
+    delta = subject.delta
+    start_names = set(subject.start.node_info) if subject.start is not None else set()
+    end_names = set(subject.end.node_info) if subject.end is not None else set()
+    node_info = {}
+    for graph in (subject.start, subject.end):
+        if graph is not None:
+            node_info.update(graph.node_info)
+    node_statuses = {}
+    for name in node_info:
+        if name in delta.changed_nodes:
+            node_statuses[name] = "edited"
+        elif name not in start_names:
+            node_statuses[name] = "added"
+        elif name not in end_names:
+            node_statuses[name] = "dropped"
+        else:
+            node_statuses[name] = "unchanged"
+
+    edge_statuses = {}
+    if subject.end is not None:
+        for edge, count in subject.end.edges.items():
+            edge_statuses[edge] = ("unchanged", _count_label(count))
+    for edge, count in delta.added_edges.items():
+        edge_statuses[edge] = ("added", _count_label(count))
+    for edge, count in delta.deleted_edges.items():
+        edge_statuses[edge] = ("removed", _count_label(count))
+    for edge, (start_count, end_count) in delta.count_changes.items():
+        edge_statuses[edge] = ("count_changed", f"{start_count}→{end_count}")
+
+    changed_edges = {edge for edge, (status, _) in edge_statuses.items() if status != "unchanged"}
+    changed_names = {name for name, status in node_statuses.items() if status != "unchanged"}
+    visible = set(changed_names)
+    for edge in edge_statuses:
+        if edge in changed_edges or edge[0] in changed_names or edge[1] in changed_names:
+            visible.update(edge)
+
+    start_outcome = subject.start.outcome if subject.start is not None else "missing"
+    end_outcome = subject.end.outcome if subject.end is not None else "missing"
+    start_label = f"{start_revision or 'start'} ({start_outcome})"
+    end_label = f"{end_revision or 'working tree'} ({end_outcome})"
+    return {
+        "scenario": subject.scenario,
+        "revisions": f"{start_label} \u2192 {end_label}",
+        "is_diff": True,
+        "has_changes": not delta.is_empty,
+        **_assemble(node_info, node_statuses, edge_statuses, visible),
+    }
+
+
+def _assemble(
+    node_info: dict[str, NodeInfo],
+    node_statuses: dict[str, NodeStatus],
+    edge_statuses: dict[Edge, tuple[str, str]],
+    visible_in_changes_only: set[str],
+) -> dict[str, Any]:
+    nodes = [
+        {
+            "id": name,
+            "label": _short_label(node_info[name]),
+            "library": node_info[name].kind == "library",
+            "status": node_statuses[name],
+            "visible_in_changes_only": name in visible_in_changes_only,
+        }
+        for name in sorted(node_info)
+    ]
+    edges = [
+        {"source": caller, "target": callee, "status": status, "label": label}
+        for (caller, callee), (status, label) in sorted(edge_statuses.items())
+    ]
+    return {"nodes": nodes, "edges": edges}
+
+
+def _read_script(file_name: str) -> str:
+    return (_STATIC_DIR / file_name).read_text(encoding="utf-8").replace("</script", "<\\/script")
+
+
+def _escape_html(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

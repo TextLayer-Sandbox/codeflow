@@ -82,7 +82,8 @@ def test_png_invokes_dot_with_format_and_output_path(
     log = stub_dot(tmp_path / "bin")
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:/usr/bin:/bin")
     out = tmp_path / "out"
-    code = main(["show", "HEAD~1", "--repo", str(repo), "--out", str(out), "--run-command", RUN_COMMAND])
+    code = main(["show", "HEAD~1", "--format", "png", "--repo", str(repo), "--out", str(out),
+                 "--run-command", RUN_COMMAND])
     assert code == 0
     assert log.read_text().split() == ["-Tpng", "-o", str(out / "one.png")]
     assert "digraph" in (out / "one.png").read_text()
@@ -124,6 +125,32 @@ def test_dot_format_needs_no_renderer(repo: Path, tmp_path: Path, monkeypatch: p
     assert (tmp_path / "one.dot").exists()
 
 
+def test_html_is_the_default_format_and_needs_no_renderer(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: None)
+    out = tmp_path / "out"
+    code = main(["diff", "HEAD~1", "HEAD", "--repo", str(repo), "--out", str(out), "--run-command", RUN_COMMAND])
+    assert code == 0
+    assert {path.name for path in out.iterdir()} == {"one.html", "two.html"}
+    show_out = tmp_path / "show"
+    assert main(["show", "HEAD~1", "--repo", str(repo), "--out", str(show_out), "--run-command", RUN_COMMAND]) == 0
+    assert (show_out / "one.html").read_text().startswith("<!DOCTYPE html>")
+
+
+def test_open_flag_opens_each_html_file_in_the_browser(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[str] = []
+    monkeypatch.setattr("codeflows.cli.webbrowser.open", opened.append)
+    out = tmp_path / "out"
+    assert main(["show", "HEAD~1", "--open", "--repo", str(repo), "--out", str(out), "--run-command", RUN_COMMAND]) == 0
+    assert opened == [(out / "one.html").resolve().as_uri()]
+    opened.clear()
+    assert main(["show", "HEAD~1", "--repo", str(repo), "--out", str(out), "--run-command", RUN_COMMAND]) == 0
+    assert opened == []
+
+
 def test_pygraphviz_renders_png_and_svg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("pygraphviz")
     monkeypatch.setattr("codeflows.cli._available_renderer", lambda: "pygraphviz")
@@ -150,7 +177,7 @@ def test_render_failure_continues_and_exits_1(
     script.write_text('#!/bin/sh\necho boom >&2\nexit 3\n')
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
-    code = main(["diff", "HEAD~1", "HEAD", "--repo", str(repo), "--out", str(tmp_path / "out"),
+    code = main(["diff", "HEAD~1", "HEAD", "--format", "png", "--repo", str(repo), "--out", str(tmp_path / "out"),
                  "--run-command", RUN_COMMAND])
     assert code == 1
     error = capsys.readouterr().err

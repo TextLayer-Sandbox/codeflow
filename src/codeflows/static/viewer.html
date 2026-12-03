@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #24292f; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 8px 14px; border-bottom: 1px solid #d0d7de; display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; }
+  h1 { font-size: 16px; margin: 0; }
+  .revisions { font-size: 12px; color: #57606a; }
+  .controls label { margin-right: 14px; font-size: 13px; cursor: pointer; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; align-items: center; }
+  .swatch { display: inline-block; width: 14px; height: 10px; border: 2px solid #24292f; border-radius: 2px; margin-right: 4px; vertical-align: middle; background: #fff; }
+  .line { display: inline-block; width: 22px; border-top: 2px solid; margin-right: 4px; vertical-align: middle; }
+  #no-changes { display: none; background: #fff8c5; border: 1px solid #d4a72c; padding: 4px 10px; border-radius: 4px; font-size: 13px; font-weight: 600; }
+  #main { flex: 1; position: relative; min-height: 0; }
+  #cy { position: absolute; inset: 0; }
+  #details { position: absolute; right: 10px; top: 10px; max-width: 420px; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: 8px 10px; font-size: 12px; display: none; word-break: break-all; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  #details code { font-family: ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <span class="revisions" id="revisions"></span>
+  <span class="controls">
+    <label id="changes-only-label"><input type="checkbox" id="changes-only" checked> Changes only</label>
+    <label><input type="checkbox" id="hide-library" checked> Hide library code</label>
+  </span>
+  <span id="no-changes">No changes</span>
+  <span class="legend" id="legend"></span>
+</header>
+<div id="main"><div id="cy"></div><div id="details"></div></div>
+<script id="graph-data" type="application/json">__DATA__</script>
+<script>__CYTOSCAPE__</script>
+<script>__DAGRE__</script>
+<script>__CYTOSCAPE_DAGRE__</script>
+<script>__VIEWER__</script>
+</body>
+</html>
