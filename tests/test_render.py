@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from codeflows import CodeGraph, NodeInfo, ScenarioDiff, to_dot
+from codeflow import CodeGraph, NodeInfo, ScenarioDiff, to_dot
 
 
 def info(name: str, kind: str, parent: str, fingerprint: str | None) -> NodeInfo:

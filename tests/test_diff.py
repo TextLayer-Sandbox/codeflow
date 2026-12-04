@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from codeflows import Codeflow, CodeflowError, CodeGraph, GraphDelta, NodeInfo, ScenarioDiff
+from codeflow import Codeflow, CodeflowError, CodeGraph, GraphDelta, NodeInfo, ScenarioDiff
 
 
 def node(name: str, fingerprint: str | None) -> NodeInfo:
@@ -110,7 +110,7 @@ def run(x):
 CALC_WORKING_TREE = CALC_AFTER.replace("return x + 1\n", "return x + 10\n", 1)
 
 SCENARIO_ONE = """
-from codeflows import golden_scenario
+from codeflow import golden_scenario
 from shop.calc import run
 
 

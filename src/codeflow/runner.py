@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from collections.abc import Sequence
 from pathlib import Path
 
-from codeflows.graph import CodeGraph, ScenarioDiff, build_code_graph
+from codeflow.graph import CodeGraph, ScenarioDiff, build_code_graph
 
 _PYTEST_EXIT_OK = 0
 _PYTEST_EXIT_TESTS_FAILED = 1
@@ -73,7 +73,7 @@ class Codeflow:
     @contextmanager
     def _checkout(self, revision: str) -> Iterator[Path]:
         """A detached git worktree of `revision` in a temporary directory, removed on exit."""
-        directory = Path(tempfile.mkdtemp(prefix="codeflows-checkout-"))
+        directory = Path(tempfile.mkdtemp(prefix="codeflow-checkout-"))
         try:
             self._git("worktree", "add", "--detach", str(directory), revision)
             try:
@@ -114,9 +114,9 @@ class Codeflow:
         return environment
 
     def _run_scenarios(self, root: Path, environment: dict[str, str], label: str) -> dict[str, CodeGraph]:
-        with tempfile.TemporaryDirectory(prefix="codeflows-") as out_dir:
-            command = [*self.run_command, f"--codeflows-out={out_dir}"]
-            print(f"codeflows: running golden scenarios at {label} in {root} ...", file=sys.stderr)
+        with tempfile.TemporaryDirectory(prefix="codeflow-") as out_dir:
+            command = [*self.run_command, f"--codeflow-out={out_dir}"]
+            print(f"codeflow: running golden scenarios at {label} in {root} ...", file=sys.stderr)
             try:
                 completed = subprocess.run(
                     command,
@@ -134,7 +134,7 @@ class Codeflow:
             except OSError as os_error:
                 raise CodeflowError(f"could not run {' '.join(command)}: {os_error}") from os_error
             if completed.returncode == _PYTEST_EXIT_NO_TESTS_COLLECTED:
-                print("codeflows: no golden scenarios found", file=sys.stderr)
+                print("codeflow: no golden scenarios found", file=sys.stderr)
                 return {}
             if completed.returncode not in (_PYTEST_EXIT_OK, _PYTEST_EXIT_TESTS_FAILED):
                 raise CodeflowError(
@@ -142,7 +142,7 @@ class Codeflow:
                     f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
                 )
             graphs = self._load_graphs(Path(out_dir), root)
-        print(f"codeflows: recorded {len(graphs)} scenarios", file=sys.stderr)
+        print(f"codeflow: recorded {len(graphs)} scenarios", file=sys.stderr)
         return graphs
 
     def _load_graphs(self, out_dir: Path, root: Path) -> dict[str, CodeGraph]:

@@ -5,7 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Literal
 
-from codeflows.graph import CodeGraph, Edge, NodeInfo, ScenarioDiff
+from codeflow.graph import CodeGraph, Edge, NodeInfo, ScenarioDiff
 
 _ADDED_COLOUR = "green3"
 _DELETED_COLOUR = "red"

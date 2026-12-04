@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import TypeVar
 
-SCENARIO_ATTRIBUTE = "__codeflows_scenario__"
+SCENARIO_ATTRIBUTE = "__codeflow_scenario__"
 
 TestFunction = TypeVar("TestFunction", bound=Callable[..., object])
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from codeflows import Codeflow, CodeflowError, CodeGraph, golden_scenario
+from codeflow import Codeflow, CodeflowError, CodeGraph, golden_scenario
 
 PYPROJECT = """
 [project]
@@ -110,7 +110,7 @@ exec("def shout(text):\\n    return text.upper() + '!'", globals())
 '''
 
 SCENARIOS = '''
-from codeflows import golden_scenario
+from codeflow import golden_scenario
 from shop.catalog import Item, Point, shout
 from shop.invoice import Invoice, Receipt, cheapest_first, doubled, listed_prices, sum_prices
 
@@ -230,7 +230,7 @@ def guarded(func):
 '''
 
 RETRY_SCENARIOS = '''
-from codeflows import golden_scenario
+from codeflow import golden_scenario
 from shop.payments import charge_then_receipt, checkout, guarded_charge, notify, refund
 
 
@@ -412,13 +412,13 @@ def test_decorator_returns_function_unchanged_and_adds_no_marker() -> None:
         return None
 
     assert golden_scenario("name")(scenario) is scenario
-    assert scenario.__codeflows_scenario__ == "name"
+    assert scenario.__codeflow_scenario__ == "name"
     assert not hasattr(scenario, "pytestmark")
 
 
 def test_duplicate_scenario_names_are_an_error(tmp_path: Path) -> None:
     (tmp_path / "test_dupes.py").write_text(
-        "from codeflows import golden_scenario\n"
+        "from codeflow import golden_scenario\n"
         "@golden_scenario('same')\ndef test_a(): pass\n"
         "@golden_scenario('same')\ndef test_b(): pass\n"
     )

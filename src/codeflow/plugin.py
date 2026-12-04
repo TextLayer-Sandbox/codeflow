@@ -1,6 +1,6 @@
 """Pytest plugin that records one call graph per golden scenario.
 
-Inert unless `--codeflows-out DIR` is passed. Then only golden scenarios run,
+Inert unless `--codeflow-out DIR` is passed. Then only golden scenarios run,
 and each writes `<slug>-<hash>.json` into DIR when its teardown finishes.
 """
 
@@ -15,24 +15,24 @@ from typing import Any
 
 import pytest
 
-from codeflows.recorder import CallRecorder, SourceRoots
-from codeflows.sdk import SCENARIO_ATTRIBUTE
+from codeflow.recorder import CallRecorder, SourceRoots
+from codeflow.sdk import SCENARIO_ATTRIBUTE
 
 RECORDING_FORMAT_VERSION = 2
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    group = parser.getgroup("codeflows")
+    group = parser.getgroup("codeflow")
     group.addoption(
-        "--codeflows-out",
-        dest="codeflows_out",
+        "--codeflow-out",
+        dest="codeflow_out",
         default=None,
         metavar="DIR",
         help="Run only golden scenarios and write one call-graph recording per scenario into DIR.",
     )
     group.addoption(
-        "--codeflows-source-root",
-        dest="codeflows_source_roots",
+        "--codeflow-source-root",
+        dest="codeflow_source_roots",
         action="append",
         default=[],
         metavar="PATH",
@@ -42,10 +42,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    out_dir = config.getoption("codeflows_out")
+    out_dir = config.getoption("codeflow_out")
     if out_dir:
         config.pluginmanager.register(
-            ScenarioRecordingPlugin(config, Path(out_dir)), "codeflows-scenario-recording"
+            ScenarioRecordingPlugin(config, Path(out_dir)), "codeflow-scenario-recording"
         )
 
 
@@ -92,7 +92,7 @@ class ScenarioRecordingPlugin:
     def __init__(self, config: pytest.Config, out_dir: Path) -> None:
         self._out_dir = out_dir
         self._source_roots = SourceRoots.resolve(
-            Path(config.rootpath), config.getoption("codeflows_source_roots")
+            Path(config.rootpath), config.getoption("codeflow_source_roots")
         )
         self._scenario_names: dict[str, str] = {}
         self._recorders: dict[str, CallRecorder] = {}
@@ -112,7 +112,7 @@ class ScenarioRecordingPlugin:
                 continue
             if name in scenario_items:
                 raise pytest.UsageError(
-                    f"codeflows: duplicate golden scenario name {name!r} on "
+                    f"codeflow: duplicate golden scenario name {name!r} on "
                     f"{scenario_items[name]} and {item.nodeid}"
                 )
             scenario_items[name] = item.nodeid

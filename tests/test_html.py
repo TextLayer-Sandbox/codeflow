@@ -3,8 +3,8 @@
 import json
 import re
 
-from codeflows import CodeGraph, NodeInfo, ScenarioDiff, to_html
-from codeflows.render import graph_view_data
+from codeflow import CodeGraph, NodeInfo, ScenarioDiff, to_html
+from codeflow.render import graph_view_data
 
 
 def info(name: str, kind: str, fingerprint: str | None) -> NodeInfo:

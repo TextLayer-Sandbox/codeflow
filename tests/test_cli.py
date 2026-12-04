@@ -1,4 +1,4 @@
-"""Tests for the codeflows command line, run against a two-commit fixture repo."""
+"""Tests for the codeflow command line, run against a two-commit fixture repo."""
 
 import stat
 import xml.etree.ElementTree as ElementTree
@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from test_diff import CALC_AFTER, CALC_BEFORE, PYPROJECT, SCENARIO_ONE, SCENARIO_TWO, commit_all, git, write
 
-from codeflows import Codeflow, to_dot
-from codeflows.cli import _unique_slug, _write_rendering, main
+from codeflow import Codeflow, to_dot
+from codeflow.cli import _unique_slug, _write_rendering, main
 
 RUN_COMMAND = f"{sys.executable} -m pytest -p no:cacheprovider"
 
@@ -95,7 +95,7 @@ def test_missing_dot_exits_2_before_running_scenarios(
     empty = tmp_path / "empty"
     empty.mkdir()
     monkeypatch.setenv("PATH", str(empty))
-    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: None)
+    monkeypatch.setattr("codeflow.cli._available_renderer", lambda: None)
     marker = tmp_path / "ran"
     code = main(["show", "--format", "svg", "--repo", str(tmp_path), "--out", str(tmp_path / "out"),
                  "--run-command", f"{sys.executable} -c 'open({str(marker)!r}, \"w\")'"])
@@ -109,16 +109,16 @@ def test_missing_dot_exits_2_before_running_scenarios(
 def test_no_renderer_exits_2_with_install_hint(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], output_format: str
 ) -> None:
-    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: None)
+    monkeypatch.setattr("codeflow.cli._available_renderer", lambda: None)
     code = main(["show", "HEAD~1", "--format", output_format, "--repo", str(repo), "--out", str(tmp_path / "out"),
                  "--run-command", RUN_COMMAND])
     assert code == 2
-    assert "codeflows[render]" in capsys.readouterr().err
+    assert "codeflow[render]" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
 
 
 def test_dot_format_needs_no_renderer(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: None)
+    monkeypatch.setattr("codeflow.cli._available_renderer", lambda: None)
     code = main(["show", "HEAD~1", "--format", "dot", "--repo", str(repo), "--out", str(tmp_path),
                  "--run-command", RUN_COMMAND])
     assert code == 0
@@ -128,7 +128,7 @@ def test_dot_format_needs_no_renderer(repo: Path, tmp_path: Path, monkeypatch: p
 def test_html_is_the_default_format_and_needs_no_renderer(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: None)
+    monkeypatch.setattr("codeflow.cli._available_renderer", lambda: None)
     out = tmp_path / "out"
     code = main(["diff", "HEAD~1", "HEAD", "--repo", str(repo), "--out", str(out), "--run-command", RUN_COMMAND])
     assert code == 0
@@ -142,7 +142,7 @@ def test_open_flag_opens_each_html_file_in_the_browser(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opened: list[str] = []
-    monkeypatch.setattr("codeflows.cli.webbrowser.open", opened.append)
+    monkeypatch.setattr("codeflow.cli.webbrowser.open", opened.append)
     out = tmp_path / "out"
     assert main(["show", "HEAD~1", "--open", "--repo", str(repo), "--out", str(out), "--run-command", RUN_COMMAND]) == 0
     assert opened == [(out / "one.html").resolve().as_uri()]
@@ -153,7 +153,7 @@ def test_open_flag_opens_each_html_file_in_the_browser(
 
 def test_pygraphviz_renders_png_and_svg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("pygraphviz")
-    monkeypatch.setattr("codeflows.cli._available_renderer", lambda: "pygraphviz")
+    monkeypatch.setattr("codeflow.cli._available_renderer", lambda: "pygraphviz")
     dot_text = 'digraph { "a:f" -> "a:g"; }'
     _write_rendering(dot_text, tmp_path / "graph.png", "png")
     _write_rendering(dot_text, tmp_path / "graph.svg", "svg")
@@ -165,7 +165,7 @@ def test_codeflow_error_exits_1(tmp_path: Path, capsys: pytest.CaptureFixture[st
     code = main(["show", "no-such-revision", "--format", "dot", "--repo", str(tmp_path), "--out", str(tmp_path / "out"),
                  "--run-command", RUN_COMMAND])
     assert code == 1
-    assert capsys.readouterr().err.startswith("codeflows: ")
+    assert capsys.readouterr().err.startswith("codeflow: ")
 
 
 def test_render_failure_continues_and_exits_1(

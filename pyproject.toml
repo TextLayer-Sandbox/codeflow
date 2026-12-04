@@ -1,5 +1,5 @@
 [project]
-name = "codeflows"
+name = "codeflow"
 version = "0.1.0"
 description = "Record the function-call graph observed while running golden pytest scenarios."
 requires-python = ">=3.11"
@@ -9,10 +9,10 @@ dependencies = []
 render = ["pygraphviz>=2.0"]
 
 [project.scripts]
-codeflows = "codeflows.cli:main"
+codeflow = "codeflow.cli:main"
 
 [project.entry-points.pytest11]
-codeflows = "codeflows.plugin"
+codeflow = "codeflow.plugin"
 
 [dependency-groups]
 dev = ["pytest", "pygraphviz>=2.0"]
@@ -22,7 +22,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/codeflows"]
+packages = ["src/codeflow"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

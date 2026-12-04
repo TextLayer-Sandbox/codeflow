@@ -12,9 +12,9 @@ import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
 
-from codeflows.graph import CodeGraph, ScenarioDiff
-from codeflows.render import to_dot, to_html
-from codeflows.runner import Codeflow, CodeflowError
+from codeflow.graph import CodeGraph, ScenarioDiff
+from codeflow.render import to_dot, to_html
+from codeflow.runner import Codeflow, CodeflowError
 
 _FORMATS = ("html", "png", "svg", "dot")
 _DEFAULT_RUN_COMMAND = "uv run pytest"
@@ -26,7 +26,7 @@ _SLUG_HASH_LENGTH = 8
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the `codeflows` command line with `argv` (default sys.argv[1:]) and return its exit code."""
+    """Run the `codeflow` command line with `argv` (default sys.argv[1:]) and return its exit code."""
     parser = _build_parser()
     arguments = parser.parse_args(argv)
     run_command = shlex.split(arguments.run_command)
@@ -35,7 +35,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if arguments.format not in ("html", "dot") and _available_renderer() is None:
         print(
-            "codeflows: no Graphviz renderer found; install `codeflows[render]` (or Graphviz) or use --format dot",
+            "codeflow: no Graphviz renderer found; install `codeflow[render]` (or Graphviz) or use --format dot",
             file=sys.stderr,
         )
         return _EXIT_GRAPHVIZ_MISSING
@@ -47,7 +47,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             subjects = dict(codeflow.graphs_at(arguments.revision))
     except CodeflowError as error:
-        print(f"codeflows: {error}", file=sys.stderr)
+        print(f"codeflow: {error}", file=sys.stderr)
         return _EXIT_FAILED
 
     only_changes = arguments.command == "diff" and arguments.only_changes
@@ -61,7 +61,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="codeflows", description="Render the call graphs of golden scenarios.")
+    parser = argparse.ArgumentParser(prog="codeflow", description="Render the call graphs of golden scenarios.")
     commands = parser.add_subparsers(dest="command", required=True)
 
     shared = argparse.ArgumentParser(add_help=False)
@@ -112,14 +112,14 @@ def _write_scenarios(
             else:
                 _write_rendering(to_dot(subject, only_changes=only_changes), path, output_format)
         except (OSError, CodeflowError) as error:
-            print(f"codeflows: rendering scenario {name!r} failed: {error}", file=sys.stderr)
+            print(f"codeflow: rendering scenario {name!r} failed: {error}", file=sys.stderr)
             failed_scenarios.append(name)
             continue
         print(path)
         if open_in_browser and output_format == "html":
             webbrowser.open(path.resolve().as_uri())
     if failed_scenarios:
-        print(f"codeflows: {len(failed_scenarios)} scenario(s) failed: {', '.join(failed_scenarios)}", file=sys.stderr)
+        print(f"codeflow: {len(failed_scenarios)} scenario(s) failed: {', '.join(failed_scenarios)}", file=sys.stderr)
         return _EXIT_FAILED
     return _EXIT_OK
 
