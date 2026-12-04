@@ -20,6 +20,7 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     git(repo, "init", "-q")
     git(repo, "config", "user.name", "Test")
     git(repo, "config", "user.email", "test@example.com")
+    write(repo, ".gitignore", "__pycache__/\n")
     write(repo, "pyproject.toml", PYPROJECT)
     write(repo, "src/shop/__init__.py", "")
     write(repo, "src/shop/calc.py", CALC_BEFORE)

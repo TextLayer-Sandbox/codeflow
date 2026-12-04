@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +15,14 @@ from codeflow.graph import CodeGraph, ScenarioDiff, build_code_graph
 _PYTEST_EXIT_OK = 0
 _PYTEST_EXIT_TESTS_FAILED = 1
 _PYTEST_EXIT_NO_TESTS_COLLECTED = 5
+_STASH_MESSAGE = "codeflow: auto-stash"
+_OPERATION_IN_PROGRESS_MARKERS = (
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+)
 
 
 class CodeflowError(Exception):
@@ -38,11 +45,10 @@ class Codeflow:
     def graphs_at(self, revision: str | None = None) -> dict[str, CodeGraph]:
         """Run the scenarios and return scenario name -> call graph.
 
-        `revision` None runs the current working tree. Any git revision is
-        checked out into a temporary detached worktree outside the repo and
-        run there with the repo's existing environment, with the checkout's
-        source root first on PYTHONPATH; the worktree is always removed.
-        Node file paths are relative to the root that was run.
+        `revision` None runs the current working tree in place. Any git revision is
+        checked out (detached) in the repo itself, with uncommitted and untracked changes
+        stashed meanwhile, and run there; the original branch and the stashed changes
+        are always put back afterwards. Node file paths are relative to the repo.
 
         Pytest exit codes 0 and 1 are normal (1 means some scenario failed), 5 means no
         scenarios were found; anything else raises CodeflowError with pytest's output.
@@ -50,7 +56,7 @@ class Codeflow:
         if revision is None:
             return self._run_scenarios(self.repo_path, dict(os.environ), "working tree")
         with self._checkout(revision) as checkout:
-            return self._run_scenarios(checkout, self._checkout_environment(checkout), revision)
+            return self._run_scenarios(checkout, self._checkout_environment(), revision)
 
     def diff(self, start: str = "HEAD", end: str | None = None) -> dict[str, ScenarioDiff]:
         """Compare the scenarios at revision `start` with those at `end` (None is the working tree).
@@ -59,7 +65,9 @@ class Codeflow:
         Raises CodeflowError naming the side that could not be run.
         """
         graphs = {}
-        for side, revision in (("start", start), ("end", end)):
+        sides = (("start", start), ("end", end))
+        # The working tree is recorded before any revision is checked out over it.
+        for side, revision in sorted(sides, key=lambda pair: pair[1] is not None):
             try:
                 graphs[side] = self.graphs_at(revision)
             except CodeflowError as error:
@@ -72,44 +80,91 @@ class Codeflow:
 
     @contextmanager
     def _checkout(self, revision: str) -> Iterator[Path]:
-        """A detached git worktree of `revision` in a temporary directory, removed on exit."""
-        directory = Path(tempfile.mkdtemp(prefix="codeflow-checkout-"))
-        try:
-            self._git("worktree", "add", "--detach", str(directory), revision)
-            try:
-                yield directory
-            finally:
-                removal = subprocess.run(
-                    ["git", "-C", str(self.repo_path), "worktree", "remove", "--force", str(directory)],
-                    capture_output=True,
-                    text=True,
-                )
-                if removal.returncode != 0:
-                    shutil.rmtree(directory, ignore_errors=True)
-                    subprocess.run(
-                        ["git", "-C", str(self.repo_path), "worktree", "prune"], capture_output=True, text=True
-                    )
-        finally:
-            shutil.rmtree(directory, ignore_errors=True)
+        """Check out `revision` (detached) in the repo itself and yield the repo path, restoring the repo on exit.
 
-    def _git(self, *arguments: str) -> None:
+        Uncommitted and untracked (not ignored) changes are stashed first and popped again on exit,
+        and the original branch (or commit when HEAD was detached) is checked out again. If the
+        repo cannot be restored the stash is kept and a CodeflowError says how to finish by hand.
+        """
+        self._refuse_if_operation_in_progress()
+        original_ref = self._current_ref()
+        stashed = False
+        if self._git("status", "--porcelain", "--untracked-files=all").strip():
+            self._announce_stash(original_ref)
+            stash_before = self._git("rev-parse", "--quiet", "--verify", "refs/stash", allowed_failure=True)
+            self._git("stash", "push", "--include-untracked", "--message", _STASH_MESSAGE)
+            stashed = self._git("rev-parse", "--quiet", "--verify", "refs/stash", allowed_failure=True) != stash_before
+        try:
+            self._git("checkout", "--detach", revision)
+            yield self.repo_path
+        finally:
+            self._restore(original_ref, stashed)
+
+    def _refuse_if_operation_in_progress(self) -> None:
+        for marker in _OPERATION_IN_PROGRESS_MARKERS:
+            marker_path = self.repo_path / self._git("rev-parse", "--git-path", marker).strip()
+            if marker_path.exists():
+                raise CodeflowError(
+                    f"{self.repo_path} is in the middle of a merge, rebase, cherry-pick or revert ({marker} exists); "
+                    "finish or abort it before running codeflow"
+                )
+
+    def _current_ref(self) -> str:
+        """The checked-out branch name, or the commit sha when HEAD is detached."""
+        try:
+            branch = self._git("symbolic-ref", "--quiet", "--short", "HEAD", allowed_failure=True).strip()
+            if branch:
+                return branch
+            return self._git("rev-parse", "--verify", "HEAD").strip()
+        except CodeflowError as error:
+            raise CodeflowError(f"cannot determine where HEAD is in {self.repo_path}: {error}") from error
+
+    def _announce_stash(self, original_ref: str) -> None:
+        print(
+            f"codeflow: stashing your uncommitted and untracked changes in {self.repo_path} "
+            f"({_STASH_MESSAGE!r}) to check out another revision.\n"
+            "codeflow: if this process is killed, restore your work with:\n"
+            f"  git -C {self.repo_path} checkout {original_ref}\n"
+            f"  git -C {self.repo_path} stash pop",
+            file=sys.stderr,
+        )
+
+    def _restore(self, original_ref: str, stashed: bool) -> None:
+        try:
+            self._git("checkout", original_ref)
+        except CodeflowError as error:
+            kept = " Your changes are still in the stash (`git stash list`)." if stashed else ""
+            follow_up = " then run `git stash pop`" if stashed else ""
+            raise CodeflowError(
+                f"could not check {original_ref} out again in {self.repo_path}, so the repo is left on another "
+                f"revision.{kept} Run `git -C {self.repo_path} checkout {original_ref}`{follow_up}. {error}"
+            ) from error
+        if not stashed:
+            return
+        try:
+            self._git("stash", "pop")
+        except CodeflowError as error:
+            raise CodeflowError(
+                f"{self.repo_path} is back on {original_ref} but your stashed changes did not apply cleanly "
+                "and are kept in the stash. Resolve the conflicts, then run "
+                f"`git -C {self.repo_path} stash drop` (or `git stash pop` again after cleaning up). {error}"
+            ) from error
+
+    def _git(self, *arguments: str, allowed_failure: bool = False) -> str:
+        """Run git in the repo and return its stdout; a failure raises CodeflowError unless `allowed_failure`."""
         command = ["git", "-C", str(self.repo_path), *arguments]
         try:
             completed = subprocess.run(command, capture_output=True, text=True)
         except OSError as os_error:
             raise CodeflowError(f"could not run {' '.join(command)}: {os_error}") from os_error
-        if completed.returncode != 0:
+        if completed.returncode != 0 and not allowed_failure:
             raise CodeflowError(f"{' '.join(command)} failed: {completed.stderr.strip()}")
+        return completed.stdout
 
-    def _checkout_environment(self, checkout: Path) -> dict[str, str]:
-        """Process environment that imports the checkout's code with the original repo's environment."""
+    def _checkout_environment(self) -> dict[str, str]:
+        """Process environment for running an older revision with the repo's existing virtualenv."""
         environment = dict(os.environ)
-        source_root = checkout / "src" if (checkout / "src").is_dir() else checkout
-        environment["PYTHONPATH"] = os.pathsep.join(
-            [str(source_root), *([environment["PYTHONPATH"]] if environment.get("PYTHONPATH") else [])]
-        )
         if self.run_command and Path(self.run_command[0]).name == "uv":
-            environment["UV_PROJECT_ENVIRONMENT"] = str(self.repo_path.resolve() / ".venv")
             environment["UV_NO_SYNC"] = "1"
         return environment
 
