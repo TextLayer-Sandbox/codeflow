@@ -17,6 +17,7 @@
   #main { flex: 1; position: relative; min-height: 0; }
   #cy { position: absolute; inset: 0; }
   #details { position: absolute; right: 10px; top: 10px; max-width: 420px; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: 8px 10px; font-size: 12px; display: none; word-break: break-all; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  #details .note { margin-top: 6px; word-break: normal; overflow-wrap: break-word; }
   #details code { font-family: ui-monospace, Menlo, monospace; }
 </style>
 </head>
@@ -4383,6 +4384,12 @@ module.exports = __WEBPACK_EXTERNAL_MODULE__4__;
     details.appendChild(document.createTextNode(
       node.data("status") + (node.data("library") ? ", library" : "") + " | callers: " + node.incomers("node").not(".hidden").length +
       ", callees: " + node.outgoers("node").not(".hidden").length));
+    if (node.data("note")) {
+      var note = document.createElement("div");
+      note.className = "note";
+      note.textContent = node.data("note");
+      details.appendChild(note);
+    }
     details.style.display = "block";
   });
   cy.on("tap", function (event) {

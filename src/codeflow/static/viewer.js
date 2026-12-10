@@ -108,6 +108,12 @@
     details.appendChild(document.createTextNode(
       node.data("status") + (node.data("library") ? ", library" : "") + " | callers: " + node.incomers("node").not(".hidden").length +
       ", callees: " + node.outgoers("node").not(".hidden").length));
+    if (node.data("note")) {
+      var note = document.createElement("div");
+      note.className = "note";
+      note.textContent = node.data("note");
+      details.appendChild(note);
+    }
     details.style.display = "block";
   });
   cy.on("tap", function (event) {
