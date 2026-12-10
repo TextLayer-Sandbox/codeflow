@@ -1,6 +1,7 @@
 (function () {
   "use strict";
-  var data = JSON.parse(document.getElementById("graph-data").textContent);
+  var dataElement = document.getElementById("heimdall-view-data") || document.getElementById("graph-data");
+  var data = JSON.parse(dataElement.textContent);
   var NODE_FILL = { unchanged: "#ffffff", added: "#a7e8b5", dropped: "#ffb3b3", edited: "#a9cdf5" };
   var NODE_BORDER = { unchanged: "#24292f", added: "#1a7f37", dropped: "#cf222e", edited: "#0969da" };
   var EDGE_COLOUR = { unchanged: "#8c959f", added: "#1a7f37", removed: "#cf222e" };
