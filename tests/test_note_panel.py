@@ -1,6 +1,7 @@
 """Browser test: a node's optional note is shown as literal text in the details panel after a click."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,12 +11,12 @@ import pytest
 
 from codeflow import CodeGraph, NodeInfo, to_html
 
-PUPPETEER = Path("/Users/liam/tl/tl-docs/node_modules/puppeteer")
+PUPPETEER = Path(os.environ.get("PUPPETEER_PATH", ""))
 CLICK_SCRIPT = Path(__file__).parent / "note_click.js"
 NOTE = "see <b>x</b> for a long explanation that should wrap normally"
 
 pytestmark = pytest.mark.skipif(
-    shutil.which("node") is None or not PUPPETEER.exists(), reason="node and puppeteer are required"
+    shutil.which("node") is None or not os.environ.get("PUPPETEER_PATH") or not PUPPETEER.exists(), reason="node and puppeteer are required"
 )
 
 
