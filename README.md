@@ -37,6 +37,10 @@ uv run codeflow diff HEAD~1 HEAD --out diffs
 uv run codeflow diff main my-branch --out diffs
 ```
 
+## Notes
+
+`--notes notes.json` (on `diff` and `show`) attaches a short note to nodes of the html pages. The file is a JSON object mapping node ids (for example `shop.discounts:DiscountPolicy.apply`) to note text, which appears, as plain text, in the details panel when the node is clicked. Keys that match no node in any scenario are listed on stderr. Other output formats ignore the notes.
+
 ## View
 
 Open `diffs/<scenario>.html` in a browser.

@@ -1,5 +1,7 @@
 """Tests for the codeflow command line, run against a two-commit fixture repo."""
 
+import json
+import re
 import stat
 import xml.etree.ElementTree as ElementTree
 import sys
@@ -191,3 +193,44 @@ def test_slugs_and_collisions() -> None:
     collided = _unique_slug("customer pays invoice", taken)
     assert collided.startswith("customer-pays-invoice-") and len(collided) > len("customer-pays-invoice-")
     assert _unique_slug("???", taken) == "scenario"
+
+
+def graph_data_in(page: str) -> dict:
+    match = re.search(r'<script id="graph-data" type="application/json">(.*?)</script>', page, re.S)
+    assert match is not None
+    return json.loads(match.group(1))
+
+
+def test_notes_are_attached_to_matching_nodes_and_unmatched_keys_reported(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes_file = tmp_path / "notes.json"
+    notes_file.write_text(json.dumps({"shop.calc:extra": "new <b>helper</b>", "shop.calc:extrra": "typo"}))
+    out = tmp_path / "out"
+    code = main(["diff", "HEAD~1", "HEAD", "--notes", str(notes_file), "--repo", str(repo), "--out", str(out),
+                 "--run-command", RUN_COMMAND])
+    assert code == 0
+    notes_by_node = {node["id"]: node.get("note") for node in graph_data_in((out / "two.html").read_text())["nodes"]}
+    assert notes_by_node["shop.calc:extra"] == "new <b>helper</b>"
+    assert [note for note in notes_by_node.values() if note is not None] == ["new <b>helper</b>"]
+    error_lines = capsys.readouterr().err.splitlines()
+    assert error_lines[-1] == "codeflow: notes matched no node in any scenario: shop.calc:extrra"
+    assert sum("notes matched no node" in line for line in error_lines) == 1
+
+
+@pytest.mark.parametrize(
+    "content", ["{not json", "[1, 2]", '{"shop.calc:run": 3}', None], ids=["invalid-json", "array", "non-string", "missing"]
+)
+def test_invalid_notes_exit_1_without_running_scenarios(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str | None
+) -> None:
+    notes_file = tmp_path / "notes.json"
+    if content is not None:
+        notes_file.write_text(content)
+    marker = tmp_path / "ran"
+    code = main(["show", "--notes", str(notes_file), "--repo", str(tmp_path), "--out", str(tmp_path / "out"),
+                 "--run-command", f"{sys.executable} -c 'open({str(marker)!r}, \"w\")'"])
+    assert code == 1
+    assert "notes" in capsys.readouterr().err
+    assert not marker.exists()
+    assert not (tmp_path / "out").exists()
