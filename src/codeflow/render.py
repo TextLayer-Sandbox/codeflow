@@ -2,6 +2,7 @@
 
 import json
 from collections import defaultdict
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from codeflow import view
@@ -187,15 +188,17 @@ def to_html(
     subject: CodeGraph | ScenarioDiff,
     start_revision: str | None = None,
     end_revision: str | None = None,
+    notes: Mapping[str, str] | None = None,
 ) -> str:
     """A self-contained HTML page showing a call graph or a scenario diff.
 
     The page inlines its JavaScript libraries and the graph data (see
     `graph_view_data`), so it needs no network access. `start_revision` and
     `end_revision` only label the page's header; for a plain call graph only
-    `end_revision` is used.
+    `end_revision` is used. `notes` maps node ids to text shown, verbatim, in the
+    details panel of the matching nodes.
     """
-    data = graph_view_data(subject, start_revision, end_revision)
+    data = graph_view_data(subject, start_revision, end_revision, notes)
     data_json = json.dumps(data, sort_keys=True).replace("</", "<\\/")
     script_elements = "\n".join(f"<script>{script}</script>" for script in view.scripts())
     return (
@@ -214,6 +217,7 @@ def graph_view_data(
     subject: CodeGraph | ScenarioDiff,
     start_revision: str | None = None,
     end_revision: str | None = None,
+    notes: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The JSON-serialisable data behind an HTML page.
 
@@ -224,8 +228,22 @@ def graph_view_data(
     for nodes directly connected by any edge to an added, dropped or edited
     node. Every edge carries its `status` and a `label` (the call count, or
     "start→end" when the count changed). For a plain call graph all nodes and
-    edges are unchanged and `is_diff` is false.
+    edges are unchanged and `is_diff` is false. A node whose id is a key of
+    `notes` also carries that `note`.
     """
+    data = _graph_view_data(subject, start_revision, end_revision)
+    if notes:
+        for node in data["nodes"]:
+            if node["id"] in notes:
+                node["note"] = notes[node["id"]]
+    return data
+
+
+def _graph_view_data(
+    subject: CodeGraph | ScenarioDiff,
+    start_revision: str | None,
+    end_revision: str | None,
+) -> dict[str, Any]:
     if isinstance(subject, CodeGraph):
         edge_statuses = {edge: ("unchanged", _count_label(count)) for edge, count in subject.edges.items()}
         node_info = dict(subject.node_info)

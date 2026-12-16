@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import importlib.util
+import json
 import re
 import shlex
 import shutil
@@ -32,6 +33,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_command = shlex.split(arguments.run_command)
     if not run_command:
         parser.error("--run-command must not be empty")
+    try:
+        notes = _load_notes(arguments.notes) if arguments.notes is not None else None
+    except ValueError as error:
+        print(f"codeflow: {error}", file=sys.stderr)
+        return _EXIT_FAILED
 
     if arguments.format not in ("html", "dot") and _available_renderer() is None:
         print(
@@ -55,9 +61,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         revisions = (arguments.start, arguments.end)
     else:
         revisions = (None, arguments.revision)
-    return _write_scenarios(
-        subjects, arguments.out, arguments.format, only_changes, revisions=revisions, open_in_browser=arguments.open
+    exit_code = _write_scenarios(
+        subjects,
+        arguments.out,
+        arguments.format,
+        only_changes,
+        revisions=revisions,
+        open_in_browser=arguments.open,
+        notes=notes if arguments.format == "html" else None,
     )
+    if notes and arguments.format == "html":
+        unmatched = sorted(set(notes) - _node_ids(subjects))
+        if unmatched:
+            print(f"codeflow: notes matched no node in any scenario: {', '.join(unmatched)}", file=sys.stderr)
+    return exit_code
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -74,6 +91,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f'pytest invocation that runs the scenarios (default: "{_DEFAULT_RUN_COMMAND}")',
     )
     shared.add_argument("--open", action="store_true", help="open each written html file in the default browser")
+    shared.add_argument(
+        "--notes",
+        type=Path,
+        help="JSON file mapping node ids to a note shown in the html details panel of that node",
+    )
     shared.add_argument(
         "--timeout", type=float, default=_DEFAULT_TIMEOUT_SECONDS, help="seconds allowed per scenario run"
     )
@@ -95,11 +117,13 @@ def _write_scenarios(
     only_changes: bool,
     revisions: tuple[str | None, str | None] = (None, None),
     open_in_browser: bool = False,
+    notes: dict[str, str] | None = None,
 ) -> int:
     """Write one file per scenario into `out_dir`, continuing past scenarios that fail to render.
 
     `revisions` are the (start, end) revision labels shown on html pages;
-    `open_in_browser` opens each written html file in the default browser.
+    `open_in_browser` opens each written html file in the default browser;
+    `notes` are attached to the matching nodes of html pages.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     failed_scenarios: list[str] = []
@@ -108,7 +132,7 @@ def _write_scenarios(
         path = out_dir / f"{_unique_slug(name, taken_slugs)}.{output_format}"
         try:
             if output_format == "html":
-                path.write_text(to_html(subject, *revisions), encoding="utf-8")
+                path.write_text(to_html(subject, *revisions, notes=notes), encoding="utf-8")
             else:
                 _write_rendering(to_dot(subject, only_changes=only_changes), path, output_format)
         except (OSError, CodeflowError) as error:
@@ -122,6 +146,33 @@ def _write_scenarios(
         print(f"codeflow: {len(failed_scenarios)} scenario(s) failed: {', '.join(failed_scenarios)}", file=sys.stderr)
         return _EXIT_FAILED
     return _EXIT_OK
+
+
+def _load_notes(path: Path) -> dict[str, str]:
+    """The node-id-to-note mapping in the JSON file at `path`; raises ValueError if it is unreadable or malformed."""
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"cannot read notes file {path}: {error}") from error
+    except json.JSONDecodeError as error:
+        raise ValueError(f"notes file {path} is not valid JSON: {error}") from error
+    if not isinstance(loaded, dict):
+        raise ValueError(f"notes file {path} must contain a JSON object mapping node ids to strings")
+    for node_id, note in loaded.items():
+        if not isinstance(note, str):
+            raise ValueError(f"notes file {path}: the note for {node_id!r} must be a string")
+    return loaded
+
+
+def _node_ids(subjects: dict[str, CodeGraph | ScenarioDiff]) -> set[str]:
+    """Every node id present in any of the `subjects`."""
+    ids: set[str] = set()
+    for subject in subjects.values():
+        graphs = [subject] if isinstance(subject, CodeGraph) else [subject.start, subject.end]
+        for graph in graphs:
+            if graph is not None:
+                ids.update(graph.node_info)
+    return ids
 
 
 def _available_renderer() -> str | None:
