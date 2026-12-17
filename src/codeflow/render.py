@@ -3,9 +3,9 @@
 import json
 from collections import defaultdict
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any, Literal
 
+from codeflow import view
 from codeflow.graph import CodeGraph, Edge, NodeInfo, ScenarioDiff
 
 _ADDED_COLOUR = "green3"
@@ -15,7 +15,6 @@ _CHANGED_NODE_FILL = "orange"
 _LIBRARY_FILL = "grey90"
 _LIBRARY_COLOUR = "grey50"
 
-_STATIC_DIR = Path(__file__).parent / "static"
 NodeStatus = Literal["unchanged", "added", "dropped", "edited"]
 EdgeStatus = Literal["unchanged", "added", "removed", "count_changed"]
 
@@ -200,19 +199,18 @@ def to_html(
     details panel of the matching nodes.
     """
     data = graph_view_data(subject, start_revision, end_revision, notes)
-    template = (_STATIC_DIR / "viewer.html").read_text(encoding="utf-8")
-    # Replacing the data last keeps placeholder-like text inside it from being substituted.
-    replacements = {
-        "__TITLE__": _escape_html(data["scenario"]),
-        "__CYTOSCAPE__": _read_script("cytoscape.min.js"),
-        "__DAGRE__": _read_script("dagre.min.js"),
-        "__CYTOSCAPE_DAGRE__": _read_script("cytoscape-dagre.js"),
-        "__VIEWER__": _read_script("viewer.js"),
-        "__DATA__": json.dumps(data, sort_keys=True).replace("</", "<\\/"),
-    }
-    for placeholder, text in replacements.items():
-        template = template.replace(placeholder, text)
-    return template
+    data_json = json.dumps(data, sort_keys=True).replace("</", "<\\/")
+    script_elements = "\n".join(f"<script>{script}</script>" for script in view.scripts())
+    return (
+        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        f"<title>{_escape_html(data['scenario'])}</title>\n"
+        f"<style>\n{view.styles()}</style>\n"
+        "</head>\n<body>\n"
+        f"{view.body()}\n"
+        f'<script id="graph-data" type="application/json">{data_json}</script>\n'
+        f"{script_elements}\n"
+        "</body>\n</html>\n"
+    )
 
 
 def graph_view_data(
@@ -329,10 +327,6 @@ def _assemble(
         for (caller, callee), (status, label) in sorted(edge_statuses.items())
     ]
     return {"nodes": nodes, "edges": edges}
-
-
-def _read_script(file_name: str) -> str:
-    return (_STATIC_DIR / file_name).read_text(encoding="utf-8").replace("</script", "<\\/script")
 
 
 def _escape_html(text: str) -> str:

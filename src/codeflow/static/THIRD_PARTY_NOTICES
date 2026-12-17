@@ -1,0 +1,52 @@
+Third-party software bundled in codeflow
+========================================
+
+The interactive viewer inlines the JavaScript libraries below
+(this directory). Each is distributed under the MIT licence; the full
+licence text of each is reproduced in the LICENSE-*.txt file named beside it.
+
+1. Cytoscape.js 3.30.4 (cytoscape.min.js)
+   Copyright (c) 2016-2024, The Cytoscape Consortium.
+   Licence text: LICENSE-cytoscape.txt
+
+2. cytoscape-dagre (cytoscape-dagre.js)
+   Copyright (c) 2016-2018, 2020, 2022, The Cytoscape Consortium.
+   Licence text: LICENSE-cytoscape-dagre.txt
+
+3. dagre 0.8.5 (dagre.min.js)
+   Copyright (c) 2012-2014 Chris Pettitt
+   Licence text: LICENSE-dagre.txt
+
+   dagre.min.js is a browserify bundle that also contains:
+
+   a. graphlib 2.1.8
+      Copyright (c) 2014, Chris Pettitt
+      Released under the MIT licence with the same terms as dagre.
+
+   b. Modules of lodash 4 (the "lodash/*" modules, e.g. cloneDeep, defaults,
+      isEqual). Copyright OpenJS Foundation and other contributors
+      <https://openjsf.org/>. Based on Underscore.js, copyright Jeremy
+      Ashkenas, DocumentCloud and Investigative Reporters & Editors.
+      Released under the MIT licence; the licence text is the one reproduced
+      below.
+
+Lodash licence text (MIT)
+-------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
