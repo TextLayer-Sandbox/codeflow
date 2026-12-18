@@ -1,5 +1,7 @@
 """Per-scenario call graph data model and node-detail computation from source files."""
 
+from __future__ import annotations
+
 import ast
 import hashlib
 from collections import defaultdict
